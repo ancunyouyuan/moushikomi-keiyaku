@@ -368,7 +368,8 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
   const parseIso = s => { if (!s) return null; const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
   const daysUntil = s => { const d = parseIso(s); return d ? Math.round((d - today0()) / 86400000) : null; };
   const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
-  const fmt = s => { const d = parseIso(s); return d ? `${md(d)}(${WD[d.getDay()]})` : ""; };
+  const fmt = s => { const d = parseIso(s); return d ? `${md(d)}(${WD[d.getDay()]})` : (s || ""); };
+  const DATE_FIELDS = ["moveInDate", "deadline", "desiredDate", "moveOutDate"];
   function renderToday() {
     const t = today0(); const p = new Date(t); p.setDate(p.getDate() + 5);
     $("#todayLbl").textContent = `${md(t)}(${WD[t.getDay()]})`;
@@ -503,6 +504,10 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
       return;
     }
     const list = visible();
+    if (state.loadError && !state.cases.length) {
+      main.innerHTML = `<div class="notice"><b>スプレッドシートを読み込めませんでした</b>シートを開く権限があるか確認して、ページを再読み込みしてください。<br><small>${esc(state.loadError)}</small></div>`;
+      return;
+    }
     if (!state.cases.length) {
       main.innerHTML = banner + `<div class="notice"><b>まだ案件がありません</b>右上の「＋ 新規申込」から最初の案件を登録できます。</div>`;
       return;
@@ -537,6 +542,7 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     if (!state.db) return false;
     if (busy.has(id)) { toast("保存中です。少し待ってからもう一度押してください", true); return false; }
     busy.add(id);
+    if (state.gasMode) setSync("", "シートに保存中…");
     const body = { ...patch, updatedAt: new Date().toISOString() };
     try {
       await state.db.collection("cases").doc(id).update(body);
@@ -547,7 +553,9 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
   }
   function handleWriteError(e) {
     const code = e && e.code;
-    if (code === "invalid_argument") { state.canWrite = false; render(); toast("この画面では編集できません（閲覧のみの権限です）", true); }
+    if (code === "stale") { toast("この案件はシート上で変更されていました。最新の内容を読み込んだので、もう一度操作してください", true); state.db?.refresh?.(); }
+    else if (code === "sheet") toast("スプレッドシートに書き込めませんでした：" + (e.message || ""), true);
+    else if (code === "invalid_argument") { state.canWrite = false; render(); toast("この画面では編集できません（閲覧のみの権限です）", true); }
     else if (code === "quota_exceeded") toast("保存できる件数の上限です。完了した古い案件を削除してください", true);
     else if (code === "resource_exhausted") toast("操作が続いたため一時的に保存できません。数秒おいて再度お試しください", true);
     else toast("保存できませんでした。通信状況を確認してもう一度お試しください", true);
@@ -565,6 +573,12 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     state.form = { stage: c ? c.stage : STAGES[0].k, docType: c ? (c.docType || "書面") : "書面" };
     $("#dTitle").textContent = c ? `${c.property || "物件名なし"} ${c.room || ""}` : "新規申込";
     FIELDS.forEach(k => { $("#f-" + k).value = c ? (c[k] ?? "") : ""; });
+    DATE_FIELDS.forEach(k => {
+      const lbl = document.querySelector(`label[for="f-${k}"]`);
+      if (!lbl.dataset.base) lbl.dataset.base = lbl.textContent;
+      const raw = c ? (c[k] || "") : "";
+      lbl.textContent = raw && !parseIso(raw) ? `${lbl.dataset.base}（シート上は「${raw}」）` : lbl.dataset.base;
+    });
     CHECKS.forEach(k => { $("#f-" + k).checked = c ? !!c[k] : (k === "spreadOk" ? false : false); });
     if (!c) $("#f-spreadOk").checked = true;
     renderStepper(); renderDocType();
@@ -606,12 +620,22 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     const data = readForm();
     if (!data.property) { toast("物件名を入力してください", true); $("#f-property").focus(); return; }
     saving = true; $("#saveBtn").disabled = true;
+    if (state.gasMode) setSync("", "シートに保存中…");
     const now = new Date().toISOString();
     try {
       if (state.editingId) {
-        const { id: _omit, ...prev } = byId(state.editingId) || {};
-        await state.db.collection("cases").doc(state.editingId).set({ ...prev, ...data, updatedAt: now, archived: !!prev.archived, order: prev.order ?? Date.now(), createdAt: prev.createdAt || now });
-        toast("保存しました");
+        const prev = byId(state.editingId) || {};
+        const diff = {};
+        Object.keys(data).forEach(k => {
+          const before = prev[k] ?? (CHECKS.includes(k) ? false : "");
+          // シート上の「10/末」のような日付以外の値は、日付欄を空のまま保存しても消さない
+          if (DATE_FIELDS.includes(k) && data[k] === "" && before && !parseIso(before)) return;
+          if (data[k] !== before) diff[k] = data[k];
+        });
+        if (Object.keys(diff).length) {
+          await state.db.collection("cases").doc(state.editingId).update({ ...diff, updatedAt: now });
+          toast("保存しました");
+        }
       } else {
         const order = state.cases.reduce((m, c) => Math.max(m, c.order ?? 0), 0) + 1;
         await state.db.collection("cases").add({ ...data, archived: false, order, createdAt: now, updatedAt: now });
@@ -724,9 +748,51 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     return { local: true, collection: () => col };
   }
 
+  /* Google Apps Script 版：「契約状況表」のシートを直接読み書きする */
+  function gasDb() {
+    const run = (fn, ...args) => new Promise((res, rej) => {
+      google.script.run
+        .withSuccessHandler(res)
+        .withFailureHandler(err => {
+          const msg = String(err && err.message || err || "");
+          rej({ code: /STALE/.test(msg) ? "stale" : /Lock|ロック|timed out/i.test(msg) ? "resource_exhausted" : "sheet", message: msg.replace(/^Error:\s*/, "") });
+        })[fn](...args);
+    });
+    const subs = new Set();
+    let last = null;
+    const apply = r => {
+      last = { docs: r.cases.map(c => ({ id: c.id, exists: true, data: () => c })), metadata: { fromCache: false, hasPendingWrites: false }, at: r.at };
+      subs.forEach(f => f(last));
+    };
+    let inflight = null;
+    const refresh = () => (inflight ||= run("apiList").then(apply).finally(() => { inflight = null; }));
+    setInterval(() => { if (!document.hidden && !busy.size) refresh().catch(() => {}); }, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
+    const doc = id => ({
+      id,
+      update: p => run("apiUpdate", id, p).then(apply),
+      set: p => run("apiUpdate", id, p).then(apply),
+      delete: () => run("apiDelete", id).then(apply),
+    });
+    const col = {
+      doc: id => doc(id),
+      add: d => run("apiCreate", d).then(apply),
+      onSnapshot(next, error) {
+        subs.add(next);
+        if (last) next(last);
+        refresh().catch(e => error && error(e));
+        return () => subs.delete(next);
+      },
+    };
+    return { gas: true, refresh, collection: () => col };
+  }
+
   async function boot() {
     let db = null;
-    if (!window.claude?.use) {
+    if (window.google?.script?.run) {
+      db = gasDb();
+      state.gasMode = true;
+    } else if (!window.claude?.use) {
       db = localDb();
       state.localMode = true;
     } else {
@@ -734,10 +800,21 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     }
     state.db = db || null;
     if (!db) { state.loaded = true; setSync("bad", "未接続"); render(); return; }
-    if (state.localMode) {
+    if (state.localMode || state.gasMode) {
       db.collection("cases").onSnapshot(snap => {
         state.cases = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-        state.loaded = true; setSync("live", "このブラウザに保存"); render();
+        state.loaded = true;
+        if (state.gasMode) {
+          const t = new Date(snap.at || Date.now());
+          setSync("live", `シートと同期 ${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`);
+        } else setSync("live", "このブラウザに保存");
+        render();
+        if (state.editingId && !saving && !byId(state.editingId)) { closeDrawer(); toast("この案件はシート上で変更・移動されたため閉じました", true); }
+      }, err => {
+        state.loaded = true;
+        setSync("bad", "シートを読み込めません");
+        state.loadError = (err && err.message) || "";
+        render();
       });
       return;
     }

@@ -1,0 +1,842 @@
+<style>:root{color-scheme:light}body{margin:0;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>申込・契約管理</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=IBM+Plex+Sans+JP:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: 上部に「今日と5日後」の要約バー → 進行ステージのチップ（絞り込み）→ 一覧 / ボード / 完了。編集は右から出る詳細パネル。 */
+:root {
+  --bg: #f4f6f7;
+  --surface: #ffffff;
+  --surface-2: #eef2f3;
+  --line: #d9e0e3;
+  --ink: #17252b;
+  --ink-2: #51636b;
+  --ink-3: #82939a;
+  --accent: #0b6e69;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcefed;
+  --danger: #c0392b;
+  --danger-soft: #fbe6e3;
+  --warn: #a8640a;
+  --warn-soft: #fdf0d9;
+  --ok: #2f7d32;
+  --ok-soft: #e2f1e2;
+  --stage-off: #dde4e6;
+  --shadow: 0 12px 40px rgba(15, 35, 40, .18);
+  --f-ui: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --f-head: "IBM Plex Sans JP", "BIZ UDPGothic", "Hiragino Sans", sans-serif;
+  --f-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1719; --surface: #162124; --surface-2: #1d2a2e; --line: #2b3b40;
+    --ink: #e4ecee; --ink-2: #a5b6bb; --ink-3: #72858b;
+    --accent: #3fb6ad; --accent-ink: #062523; --accent-soft: #173a38;
+    --danger: #ff7b6b; --danger-soft: #3d1f1b; --warn: #f0b456; --warn-soft: #3a2c14;
+    --ok: #7fcf83; --ok-soft: #1b3320; --stage-off: #2a393d; --shadow: 0 12px 40px rgba(0,0,0,.5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1719; --surface: #162124; --surface-2: #1d2a2e; --line: #2b3b40;
+  --ink: #e4ecee; --ink-2: #a5b6bb; --ink-3: #72858b;
+  --accent: #3fb6ad; --accent-ink: #062523; --accent-soft: #173a38;
+  --danger: #ff7b6b; --danger-soft: #3d1f1b; --warn: #f0b456; --warn-soft: #3a2c14;
+  --ok: #7fcf83; --ok-soft: #1b3320; --stage-off: #2a393d; --shadow: 0 12px 40px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-ui); font-size: 14px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--surface); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+
+/* ---------- header ---------- */
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1440px; margin: 0 auto; }
+.top-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-block: 12px; }
+.brand { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.brand h1 { margin: 0; font-family: var(--f-head); font-size: 19px; font-weight: 700; letter-spacing: .02em; }
+.brand span { font-size: 12px; color: var(--ink-3); }
+.today { display: flex; gap: 6px; align-items: stretch; margin-left: auto; flex-wrap: wrap; }
+.today .cell { background: var(--surface-2); border-radius: 8px; padding: 4px 12px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.today .cell small { font-size: 11px; color: var(--ink-3); letter-spacing: .04em; }
+.today .cell b { font-family: var(--f-num); font-size: 16px; }
+.today .cell.plus5 { background: var(--danger-soft); }
+.today .cell.plus5 b { color: var(--danger); }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.danger { color: var(--danger); }
+.btn.danger.armed { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+kbd { font-family: var(--f-num); font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .7; }
+
+/* ---------- toolbar ---------- */
+.bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-block: 10px; }
+.tabs { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; font-weight: 700; color: var(--ink-2); }
+.tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.tabs .count { font-family: var(--f-num); font-size: 12px; color: var(--ink-3); margin-left: 4px; }
+.search { flex: 1 1 220px; min-width: 0; position: relative; }
+.search input { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 12px 8px 34px; }
+.search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
+.bar select { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 10px; }
+
+.stages { display: flex; gap: 6px; overflow-x: auto; padding-block: 0 12px; scrollbar-width: thin; }
+.chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); }
+.chip b { font-family: var(--f-num); color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chip[aria-pressed="true"] b { color: var(--accent-ink); }
+.chip.alert { border-color: var(--danger); color: var(--danger); }
+.chip.alert b { color: var(--danger); }
+.chip.alert[aria-pressed="true"] { background: var(--danger); color: #fff; }
+.chip.alert[aria-pressed="true"] b { color: #fff; }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.chip.warn b { color: var(--warn); }
+.chip.warn[aria-pressed="true"] { background: var(--warn); color: #fff; }
+.chip.warn[aria-pressed="true"] b { color: #fff; }
+.sep { flex: none; width: 1px; background: var(--line); margin: 4px 4px; }
+
+/* ---------- list ---------- */
+main { padding-block: 16px 64px; }
+.notice { border: 1px dashed var(--line); border-radius: 10px; padding: 28px 20px; text-align: center; color: var(--ink-2); background: var(--surface); }
+.notice b { display: block; font-family: var(--f-head); font-size: 16px; color: var(--ink); margin-bottom: 4px; }
+.banner { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(200px, 1.6fr) minmax(220px, 1.5fr) 118px 100px minmax(150px, 1fr) 76px; gap: 14px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line); position: relative; }
+.row:first-child { border-top: 0; }
+.row.head { background: var(--surface-2); font-size: 12px; color: var(--ink-3); font-weight: 700; letter-spacing: .05em; padding-block: 8px; }
+.row:not(.head) { cursor: pointer; }
+.row:not(.head):hover { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.row.urgent::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--danger); }
+.row.late::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--warn); }
+.prop { min-width: 0; }
+.prop .name { font-weight: 700; font-size: 15px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.prop .room { font-family: var(--f-num); font-size: 13px; background: var(--surface-2); border-radius: 5px; padding: 0 6px; }
+.prop .who { color: var(--ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-sm { display: none; font-size: 11px; color: var(--ink-3); letter-spacing: .04em; }
+
+.pipe { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.segs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.seg { height: 10px; border: 0; padding: 0; border-radius: 3px; background: var(--stage-off); }
+.seg.done { background: color-mix(in srgb, var(--accent) 45%, var(--stage-off)); }
+.seg.cur { background: var(--accent); }
+.seg:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pipe-foot { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.stage-name { font-weight: 700; font-size: 13px; }
+.stage-name small { font-family: var(--f-num); color: var(--ink-3); font-weight: 500; margin-left: 4px; }
+.next { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.next:hover { background: var(--accent); color: var(--accent-ink); }
+
+.date b { font-family: var(--f-num); font-size: 15px; display: block; }
+.date .dim { color: var(--ink-3); }
+.badge { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 5px; padding: 0 6px; margin-top: 2px; }
+.badge.red { background: var(--danger-soft); color: var(--danger); }
+.badge.amber { background: var(--warn-soft); color: var(--warn); }
+.badge.grey { background: var(--surface-2); color: var(--ink-3); }
+.badge.green { background: var(--ok-soft); color: var(--ok); }
+
+.hand { display: flex; gap: 6px; flex-wrap: wrap; }
+.hchip { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 2px 8px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; color: var(--ink-2); }
+.hchip .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
+.hchip.on { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.hchip.on .dot { background: var(--ok); border-color: var(--ok); }
+.flags { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; font-size: 12px; }
+.tag { border-radius: 4px; padding: 0 6px; background: var(--surface-2); color: var(--ink-2); }
+.tag.e { background: var(--accent-soft); color: var(--accent); }
+.tag.ng { background: var(--warn-soft); color: var(--warn); }
+.note-line { grid-column: 1 / -1; margin-top: -6px; font-size: 12.5px; color: var(--ink-2); white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+@media (max-width: 960px) {
+  .row { grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .row.head { display: none; }
+  .prop, .pipe { grid-column: 1 / -1; }
+  .label-sm { display: block; }
+  .flags { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* ---------- board ---------- */
+.board-scroll { overflow-x: auto; padding-bottom: 8px; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 10px; min-width: min-content; }
+.col { background: var(--surface-2); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 8px; min-height: 200px; border: 2px solid transparent; }
+.col.over { border-color: var(--accent); background: var(--accent-soft); }
+.col h3 { margin: 2px 4px 2px; font-family: var(--f-head); font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+.col h3 span { font-family: var(--f-num); color: var(--ink-3); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 10px; cursor: grab; display: flex; flex-direction: column; gap: 4px; position: relative; }
+.card:active { cursor: grabbing; }
+.card.dragging { opacity: .4; }
+.card.urgent { border-left: 4px solid var(--danger); }
+.card.late { border-left: 4px solid var(--warn); }
+.card .name { font-weight: 700; }
+.card .who { font-size: 12px; color: var(--ink-2); }
+.card .meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; }
+.empty-col { font-size: 12px; color: var(--ink-3); text-align: center; padding: 16px 4px; }
+
+/* ---------- drawer ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(10, 20, 24, .38); z-index: 40; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--surface); z-index: 41; box-shadow: var(--shadow); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); padding-right: env(safe-area-inset-right, 0px); }
+@media (prefers-reduced-motion: no-preference) { .drawer { animation: slide .18s ease-out; } }
+@keyframes slide { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+.d-head { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.d-head h2 { margin: 0; font-family: var(--f-head); font-size: 17px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { border: 0; background: transparent; padding: 6px; border-radius: 6px; color: var(--ink-2); display: inline-flex; }
+.icon-btn:hover { background: var(--surface-2); }
+.d-body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 18px; }
+.d-foot { border-top: 1px solid var(--line); padding: 12px 20px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.d-foot .grow { flex: 1; }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-spacing: .08em; color: var(--ink-3); margin-bottom: 8px; padding: 0; }
+.f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.f.full { grid-column: 1 / -1; }
+.f label, .f .lbl { font-size: 12px; color: var(--ink-2); font-weight: 700; }
+.f input[type="text"], .f input[type="date"], .f select, .f textarea { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0; }
+.f textarea { min-height: 84px; resize: vertical; }
+.f input:focus, .f select:focus, .f textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.seg-ctl { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg-ctl button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font-weight: 700; color: var(--ink-2); }
+.seg-ctl button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.check { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; padding: 6px 0; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.stepper { display: flex; flex-direction: column; gap: 4px; grid-column: 1 / -1; }
+.stepper button { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; font-weight: 700; color: var(--ink-2); }
+.stepper button .n { font-family: var(--f-num); font-size: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-3); }
+.stepper button.done { color: var(--ink-3); }
+.stepper button.done .n { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); color: var(--accent-ink); }
+.stepper button.cur { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.stepper button.cur .n { background: var(--accent); color: var(--accent-ink); }
+.hand-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; grid-column: 1 / -1; }
+.hand-row .lbl { font-weight: 700; font-size: 13px; }
+.stamp { font-size: 12px; color: var(--ink-3); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- toast ---------- */
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 9px; z-index: 60; font-weight: 700; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
+.toast.err { background: var(--danger); color: #fff; }
+.sync { font-size: 12px; color: var(--ink-3); display: inline-flex; align-items: center; gap: 6px; }
+.sync i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.sync.live i { background: var(--ok); }
+.sync.bad i { background: var(--danger); }
+@media (max-width: 600px) {
+  .today { margin-left: 0; width: 100%; }
+  .today .cell { flex: 1; }
+  fieldset { grid-template-columns: 1fr; }
+  .hand-row { grid-template-columns: 56px 1fr auto; }
+  .kbd-hint { display: none; }
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="top-row">
+      <div class="brand">
+        <h1>申込・契約管理</h1>
+        <span>リーシングG ・ 契約状況表 <span class="sync" id="sync"><i></i><span id="syncText">接続中…</span></span></span>
+      </div>
+      <div class="today">
+        <div class="cell"><small>今日</small><b id="todayLbl">—</b></div>
+        <div class="cell plus5"><small>今日の5日後</small><b id="plus5Lbl">—</b></div>
+        <button class="btn primary" id="newBtn" type="button">＋ 新規申込 <kbd class="kbd-hint">N</kbd></button>
+      </div>
+    </div>
+    <div class="bar">
+      <div class="tabs" role="group" aria-label="表示切替">
+        <button type="button" data-view="list" aria-pressed="true">一覧<span class="count" id="cActive"></span></button>
+        <button type="button" data-view="board" aria-pressed="false">ボード</button>
+        <button type="button" data-view="done" aria-pressed="false">完了<span class="count" id="cDone"></span></button>
+      </div>
+      <label class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="text" placeholder="物件名・部屋・仲介会社・担当・備考で検索（ / ）" aria-label="検索">
+      </label>
+      <select id="sort" aria-label="並び順">
+        <option value="movein">入居日が近い順</option>
+        <option value="deadline">作成期限が近い順</option>
+        <option value="stage">進行が遅い順</option>
+        <option value="order">登録順</option>
+      </select>
+    </div>
+    <div class="stages" id="chips" role="group" aria-label="絞り込み"></div>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <div class="notice"><b>案件を読み込んでいます</b>共有データに接続しています。</div>
+</main>
+
+<div id="drawerRoot" hidden>
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+    <div class="d-head">
+      <h2 id="dTitle">新規申込</h2>
+      <button class="icon-btn" id="dClose" type="button" aria-label="閉じる">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <form class="d-body" id="form" autocomplete="off">
+      <fieldset>
+        <legend>物件・申込者</legend>
+        <div class="f"><label for="f-property">物件名</label><input id="f-property" type="text" list="propList" required></div>
+        <div class="f"><label for="f-room">部屋</label><input id="f-room" type="text"></div>
+        <div class="f"><label for="f-agency">仲介会社・申込者</label><input id="f-agency" type="text" list="agencyList"></div>
+        <div class="f"><label for="f-contact">担当者・入居者</label><input id="f-contact" type="text"></div>
+      </fieldset>
+      <fieldset>
+        <legend>進行状況</legend>
+        <div class="stepper" id="stepper"></div>
+      </fieldset>
+      <fieldset>
+        <legend>日付</legend>
+        <div class="f"><label for="f-moveInDate">入居日</label><input id="f-moveInDate" type="date"></div>
+        <div class="f"><label for="f-deadline">作成期限</label><input id="f-deadline" type="date"></div>
+        <div class="f"><label for="f-desiredDate">入居希望日</label><input id="f-desiredDate" type="date"></div>
+        <div class="f"><label for="f-moveOutDate">退去日</label><input id="f-moveOutDate" type="date"></div>
+      </fieldset>
+      <fieldset>
+        <legend>書類・手続き</legend>
+        <div class="f"><span class="lbl">契約書面</span>
+          <div class="seg-ctl" id="docType" role="group" aria-label="契約書面">
+            <button type="button" data-v="書面" aria-pressed="true">書面</button>
+            <button type="button" data-v="電子" aria-pressed="false">電子</button>
+          </div>
+        </div>
+        <div class="f"><span class="lbl">スプレッド申込</span><label class="check"><input id="f-spreadOk" type="checkbox"> OK</label></div>
+        <div class="f"><label for="f-antibac">抗菌施工</label>
+          <select id="f-antibac"><option value="">未記入</option><option>あり</option><option>なし</option><option>施工済</option></select>
+        </div>
+        <div class="f"></div>
+        <div class="hand-row">
+          <span class="lbl">契約書</span>
+          <select id="f-contractMethod" aria-label="契約書の受け渡し"><option value="">受け渡し未定</option><option>受け取り</option><option>郵送</option><option>お届け</option></select>
+          <label class="check"><input id="f-contractDone" type="checkbox"> 済み</label>
+        </div>
+        <div class="hand-row">
+          <span class="lbl">カギ</span>
+          <select id="f-keyMethod" aria-label="カギの受け渡し"><option value="">受け渡し未定</option><option>受け取り</option><option>郵送</option><option>お届け</option></select>
+          <label class="check"><input id="f-keyDone" type="checkbox"> 済み</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>備考</legend>
+        <div class="f full"><label for="f-note" class="sr">備考</label><textarea id="f-note" placeholder="例）直契約 来社 / 11/10 契約書発送済み"></textarea></div>
+      </fieldset>
+      <div class="stamp" id="stamp"></div>
+    </form>
+    <div class="d-foot">
+      <button class="btn primary" id="saveBtn" type="submit" form="form">保存 <kbd class="kbd-hint">⌘↵</kbd></button>
+      <button class="btn" id="cancelBtn" type="button">キャンセル</button>
+      <span class="grow"></span>
+      <button class="btn" id="archiveBtn" type="button">完了にする</button>
+      <button class="btn danger" id="delBtn" type="button">削除</button>
+    </div>
+  </aside>
+</div>
+<datalist id="propList"></datalist>
+<datalist id="agencyList"></datalist>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  const STAGES = [
+    { k: "broker_info",     l: "仲介情報待ち" },
+    { k: "guarantor",       l: "保証会社審査中" },
+    { k: "movein_tbd",      l: "入居日確定待ち" },
+    { k: "calc",            l: "計算書作成中" },
+    { k: "broker_check",    l: "仲介確認中" },
+    { k: "contract_draft",  l: "契約書作成中" },
+    { k: "ceo_check",       l: "社長チェック中" },
+    { k: "broker_contract", l: "仲介契約中" },
+  ];
+  const LAST = STAGES.length - 1;
+  const stageIdx = k => Math.max(0, STAGES.findIndex(s => s.k === k));
+  const WD = ["日", "月", "火", "水", "木", "金", "土"];
+  const $ = s => document.querySelector(s);
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const state = {
+    cases: [], loaded: false, view: "list", filter: "all", q: "", sort: "movein",
+    db: null, canWrite: true, editingId: null, form: null,
+  };
+  try { const v = localStorage.getItem("ak-view"); if (v) state.view = v; const s = localStorage.getItem("ak-sort"); if (s) state.sort = s; } catch (e) {}
+
+  /* ---------- dates ---------- */
+  const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const parseIso = s => { if (!s) return null; const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const daysUntil = s => { const d = parseIso(s); return d ? Math.round((d - today0()) / 86400000) : null; };
+  const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
+  const fmt = s => { const d = parseIso(s); return d ? `${md(d)}(${WD[d.getDay()]})` : (s || ""); };
+  const DATE_FIELDS = ["moveInDate", "deadline", "desiredDate", "moveOutDate"];
+  function renderToday() {
+    const t = today0(); const p = new Date(t); p.setDate(p.getDate() + 5);
+    $("#todayLbl").textContent = `${md(t)}(${WD[t.getDay()]})`;
+    $("#plus5Lbl").textContent = `${md(p)}(${WD[p.getDay()]})`;
+  }
+
+  /* ---------- derived flags ---------- */
+  function flags(c) {
+    const dIn = daysUntil(c.moveInDate), dDl = daysUntil(c.deadline), si = stageIdx(c.stage);
+    const urgent = !c.archived && dIn !== null && dIn <= 5 && si < LAST;        // 入居が5日以内なのに仲介契約まで進んでいない
+    const late = !c.archived && dDl !== null && dDl <= 5 && si < LAST;          // 作成期限が5日以内／超過
+    const handDone = c.contractDone && c.keyDone;
+    const readyToClose = !c.archived && si === LAST && handDone && dIn !== null && dIn <= 0;
+    return { dIn, dDl, si, urgent, late, readyToClose };
+  }
+
+  /* ---------- filtering ---------- */
+  function visible() {
+    const q = state.q.trim().toLowerCase();
+    let list = state.cases.filter(c => state.view === "done" ? c.archived : !c.archived);
+    if (state.view !== "done") {
+      if (state.filter === "urgent") list = list.filter(c => flags(c).urgent);
+      else if (state.filter === "late") list = list.filter(c => flags(c).late);
+      else if (state.filter === "close") list = list.filter(c => flags(c).readyToClose);
+      else if (state.filter !== "all" && state.view === "list") list = list.filter(c => c.stage === state.filter);
+    }
+    if (q) list = list.filter(c => [c.property, c.room, c.agency, c.contact, c.note].join(" ").toLowerCase().includes(q));
+    const BIG = 1e9;
+    const by = {
+      movein: c => [c.moveInDate ? daysUntil(c.moveInDate) : BIG, c.order ?? 0],
+      deadline: c => [c.deadline ? daysUntil(c.deadline) : BIG, c.moveInDate ? daysUntil(c.moveInDate) : BIG],
+      stage: c => [stageIdx(c.stage), c.moveInDate ? daysUntil(c.moveInDate) : BIG],
+      order: c => [c.order ?? 0, 0],
+    }[state.view === "done" ? "movein" : state.sort] || (c => [0, 0]);
+    list.sort((a, b) => { const x = by(a), y = by(b); return x[0] - y[0] || x[1] - y[1]; });
+    if (state.view === "done") list.reverse();
+    return list;
+  }
+
+  /* ---------- render ---------- */
+  function renderChips() {
+    const act = state.cases.filter(c => !c.archived);
+    const n = f => act.filter(c => f(c)).length;
+    const nUrg = n(c => flags(c).urgent), nLate = n(c => flags(c).late), nClose = n(c => flags(c).readyToClose);
+    $("#cActive").textContent = act.length;
+    $("#cDone").textContent = state.cases.length - act.length;
+    const chips = [];
+    const chip = (key, label, count, cls = "") =>
+      `<button type="button" class="chip ${cls}" data-filter="${key}" aria-pressed="${state.filter === key}">${esc(label)} <b>${count}</b></button>`;
+    if (state.view === "done") { $("#chips").innerHTML = ""; return; }
+    chips.push(chip("all", "すべて", act.length));
+    chips.push(chip("urgent", "入居5日以内・未契約", nUrg, "alert"));
+    chips.push(chip("late", "作成期限が近い", nLate, "warn"));
+    if (nClose) chips.push(chip("close", "完了にできる", nClose));
+    if (state.view === "list") {
+      chips.push(`<span class="sep" aria-hidden="true"></span>`);
+      STAGES.forEach(s => chips.push(chip(s.k, s.l, n(c => c.stage === s.k))));
+    }
+    $("#chips").innerHTML = chips.join("");
+  }
+
+  function dateCell(c, f, label) {
+    const iso = label === "入居日" ? c.moveInDate : c.deadline;
+    const d = label === "入居日" ? f.dIn : f.dDl;
+    if (!iso) return `<div class="date"><span class="label-sm">${label}</span><b class="dim">未定</b></div>`;
+    let badge = "";
+    if (d !== null) {
+      if (d < 0) badge = label === "入居日" ? `<span class="badge grey">入居済 ${-d}日</span>` : (f.si < LAST ? `<span class="badge red">${-d}日超過</span>` : "");
+      else if (d === 0) badge = `<span class="badge red">今日</span>`;
+      else if (d <= 5) badge = `<span class="badge ${label === "入居日" && f.si === LAST ? "green" : "red"}">あと${d}日</span>`;
+      else if (d <= 14) badge = `<span class="badge amber">あと${d}日</span>`;
+      else badge = `<span class="badge grey">あと${d}日</span>`;
+    }
+    return `<div class="date"><span class="label-sm">${label}</span><b>${esc(fmt(iso))}</b>${badge}</div>`;
+  }
+
+  function segs(c, f) {
+    return `<div class="segs">${STAGES.map((s, i) =>
+      `<button type="button" class="seg ${i < f.si ? "done" : i === f.si ? "cur" : ""}" data-act="stage" data-id="${esc(c.id)}" data-stage="${s.k}" title="${esc(s.l)}にする" aria-label="${esc(s.l)}にする" ${state.canWrite ? "" : "disabled"}></button>`).join("")}</div>`;
+  }
+
+  function hchip(c, kind) {
+    const isC = kind === "contract";
+    const m = isC ? c.contractMethod : c.keyMethod, done = isC ? c.contractDone : c.keyDone;
+    const name = isC ? "契約書" : "カギ";
+    return `<button type="button" class="hchip ${done ? "on" : ""}" data-act="hand" data-kind="${kind}" data-id="${esc(c.id)}" title="${name}の受け渡しを${done ? "未了に戻す" : "済みにする"}" ${state.canWrite ? "" : "disabled"}><span class="dot"></span>${name}${m ? "・" + esc(m) : ""}</button>`;
+  }
+
+  function rowHtml(c) {
+    const f = flags(c);
+    const st = STAGES[f.si];
+    const nextBtn = c.archived
+      ? `<button type="button" class="next" data-act="restore" data-id="${esc(c.id)}">進行中に戻す</button>`
+      : f.si < LAST
+        ? `<button type="button" class="next" data-act="next" data-id="${esc(c.id)}" ${state.canWrite ? "" : "disabled"}>次へ →</button>`
+        : `<button type="button" class="next" data-act="archive" data-id="${esc(c.id)}" ${state.canWrite ? "" : "disabled"}>完了へ ✓</button>`;
+    const who = [c.agency, c.contact].filter(Boolean).join("　");
+    return `<div class="row ${f.urgent ? "urgent" : f.late ? "late" : ""}" data-open="${esc(c.id)}" tabindex="0">
+      <div class="prop"><div class="name">${esc(c.property || "（物件名なし）")}${c.room ? `<span class="room">${esc(c.room)}</span>` : ""}</div><div class="who">${esc(who || "申込者未入力")}</div></div>
+      <div class="pipe">${segs(c, f)}<div class="pipe-foot"><span class="stage-name">${esc(st.l)}<small>${f.si + 1}/8</small></span>${nextBtn}</div></div>
+      ${dateCell(c, f, "入居日")}
+      ${dateCell(c, f, "作成期限")}
+      <div><span class="label-sm">受け渡し</span><div class="hand">${hchip(c, "contract")}${hchip(c, "key")}</div></div>
+      <div class="flags"><span class="label-sm">書面</span><span class="tag ${c.docType === "電子" ? "e" : ""}">${esc(c.docType || "書面")}</span>${c.spreadOk ? `<span class="tag">スプ OK</span>` : `<span class="tag ng">スプ未</span>`}</div>
+      ${c.note ? `<div class="note-line">${esc(c.note)}</div>` : ""}
+    </div>`;
+  }
+
+  function cardHtml(c) {
+    const f = flags(c);
+    const who = [c.agency, c.contact].filter(Boolean).join("　");
+    return `<div class="card ${f.urgent ? "urgent" : f.late ? "late" : ""}" draggable="${state.canWrite}" data-open="${esc(c.id)}" data-drag="${esc(c.id)}" tabindex="0">
+      <div class="name">${esc(c.property || "（物件名なし）")} ${c.room ? `<span class="room num">${esc(c.room)}</span>` : ""}</div>
+      <div class="who">${esc(who)}</div>
+      <div class="meta"><span>${c.moveInDate ? `入居 <b class="num">${esc(fmt(c.moveInDate))}</b>` : `<span class="badge grey">入居日未定</span>`}</span>
+      ${f.si < LAST ? `<button type="button" class="next" data-act="next" data-id="${esc(c.id)}" ${state.canWrite ? "" : "disabled"}>→</button>` : `<button type="button" class="next" data-act="archive" data-id="${esc(c.id)}" ${state.canWrite ? "" : "disabled"}>完了へ</button>`}</div>
+      ${f.urgent ? `<span class="badge red">入居まで${Math.max(f.dIn, 0)}日・未契約</span>` : f.late ? `<span class="badge amber">作成期限 ${esc(fmt(c.deadline))}</span>` : ""}
+    </div>`;
+  }
+
+  function render() {
+    renderChips();
+    document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === state.view)));
+    $("#sort").value = state.sort;
+    $("#sort").hidden = state.view !== "list";
+    const main = $("#main");
+    const banner = !state.canWrite ? `<div class="banner">閲覧のみです。編集するには、この画面の共有設定で「投稿者」以上の権限が必要です。</div>`
+      : state.localMode ? `<div class="banner">お試し版です。入力した案件はこのブラウザだけに保存され、ほかの人やほかの端末とは共有されません。</div>` : "";
+    if (!state.loaded) return;
+    if (!state.db) {
+      main.innerHTML = `<div class="notice"><b>共有データに接続できません</b>claude.ai にサインインした状態で開くと、チームの案件が表示されます。</div>`;
+      return;
+    }
+    const list = visible();
+    if (state.loadError && !state.cases.length) {
+      main.innerHTML = `<div class="notice"><b>スプレッドシートを読み込めませんでした</b>シートを開く権限があるか確認して、ページを再読み込みしてください。<br><small>${esc(state.loadError)}</small></div>`;
+      return;
+    }
+    if (!state.cases.length) {
+      main.innerHTML = banner + `<div class="notice"><b>まだ案件がありません</b>右上の「＋ 新規申込」から最初の案件を登録できます。</div>`;
+      return;
+    }
+    if (state.view === "board") {
+      const q = state.q.trim().toLowerCase();
+      const cols = STAGES.map(s => {
+        const items = list.filter(c => c.stage === s.k);
+        return `<section class="col" data-col="${s.k}"><h3>${esc(s.l)} <span>${items.length}</span></h3>${items.map(cardHtml).join("") || `<div class="empty-col">${q ? "該当なし" : "ここにドラッグで移動"}</div>`}</section>`;
+      }).join("");
+      main.innerHTML = banner + `<div class="board-scroll"><div class="board">${cols}</div></div>`;
+      return;
+    }
+    if (!list.length) {
+      main.innerHTML = banner + `<div class="notice"><b>${state.view === "done" ? "完了した案件はまだありません" : "条件に合う案件はありません"}</b>${state.view === "done" ? "一覧で「完了へ ✓」を押すとここに移ります。" : "検索語や絞り込みを外してください。"}</div>`;
+      return;
+    }
+    main.innerHTML = banner + `<div class="list"><div class="row head"><div>物件・申込者</div><div>進行状況（バーを押すとその段階へ）</div><div>入居日</div><div>作成期限</div><div>受け渡し</div><div>書面</div></div>${list.map(rowHtml).join("")}</div>`;
+  }
+
+  /* ---------- toast / sync ---------- */
+  let toastT;
+  function toast(msg, err) {
+    const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, err ? 5000 : 2200);
+  }
+  function setSync(kind, text) { const s = $("#sync"); s.className = "sync " + kind; $("#syncText").textContent = text; }
+
+  /* ---------- writes ---------- */
+  const busy = new Set();
+  async function write(id, patch, okMsg) {
+    if (!state.db) return false;
+    if (busy.has(id)) { toast("保存中です。少し待ってからもう一度押してください", true); return false; }
+    busy.add(id);
+    if (state.gasMode) setSync("", "シートに保存中…");
+    const body = { ...patch, updatedAt: new Date().toISOString() };
+    try {
+      await state.db.collection("cases").doc(id).update(body);
+      if (okMsg) toast(okMsg);
+      return true;
+    } catch (e) { handleWriteError(e); return false; }
+    finally { busy.delete(id); }
+  }
+  function handleWriteError(e) {
+    const code = e && e.code;
+    if (code === "stale") { toast("この案件はシート上で変更されていました。最新の内容を読み込んだので、もう一度操作してください", true); state.db?.refresh?.(); }
+    else if (code === "sheet") toast("スプレッドシートに書き込めませんでした：" + (e.message || ""), true);
+    else if (code === "invalid_argument") { state.canWrite = false; render(); toast("この画面では編集できません（閲覧のみの権限です）", true); }
+    else if (code === "quota_exceeded") toast("保存できる件数の上限です。完了した古い案件を削除してください", true);
+    else if (code === "resource_exhausted") toast("操作が続いたため一時的に保存できません。数秒おいて再度お試しください", true);
+    else toast("保存できませんでした。通信状況を確認してもう一度お試しください", true);
+  }
+  const byId = id => state.cases.find(c => c.id === id);
+
+  /* ---------- drawer ---------- */
+  const FIELDS = ["property", "room", "agency", "contact", "moveInDate", "deadline", "desiredDate", "moveOutDate", "antibac", "contractMethod", "keyMethod", "note"];
+  const CHECKS = ["spreadOk", "contractDone", "keyDone"];
+  let lastFocus = null;
+  function openDrawer(id) {
+    lastFocus = document.activeElement;
+    const c = id ? byId(id) : null;
+    state.editingId = c ? c.id : null;
+    state.form = { stage: c ? c.stage : STAGES[0].k, docType: c ? (c.docType || "書面") : "書面" };
+    $("#dTitle").textContent = c ? `${c.property || "物件名なし"} ${c.room || ""}` : "新規申込";
+    FIELDS.forEach(k => { $("#f-" + k).value = c ? (c[k] ?? "") : ""; });
+    DATE_FIELDS.forEach(k => {
+      const lbl = document.querySelector(`label[for="f-${k}"]`);
+      if (!lbl.dataset.base) lbl.dataset.base = lbl.textContent;
+      const raw = c ? (c[k] || "") : "";
+      lbl.textContent = raw && !parseIso(raw) ? `${lbl.dataset.base}（シート上は「${raw}」）` : lbl.dataset.base;
+    });
+    CHECKS.forEach(k => { $("#f-" + k).checked = c ? !!c[k] : (k === "spreadOk" ? false : false); });
+    if (!c) $("#f-spreadOk").checked = true;
+    renderStepper(); renderDocType();
+    $("#archiveBtn").hidden = !c;
+    $("#delBtn").hidden = !c;
+    $("#archiveBtn").textContent = c && c.archived ? "進行中に戻す" : "完了にする";
+    disarmDelete();
+    $("#stamp").textContent = c && c.updatedAt ? `最終更新 ${new Date(c.updatedAt).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "";
+    const editable = state.canWrite;
+    document.querySelectorAll("#form input, #form select, #form textarea, #form button").forEach(el => { el.disabled = !editable; });
+    $("#saveBtn").disabled = !editable; $("#archiveBtn").disabled = !editable; $("#delBtn").disabled = !editable;
+    fillLists();
+    $("#drawerRoot").hidden = false;
+    setTimeout(() => (c ? $("#dClose") : $("#f-property")).focus(), 30);
+  }
+  function closeDrawer() { $("#drawerRoot").hidden = true; state.editingId = null; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  function renderStepper() {
+    const si = stageIdx(state.form.stage);
+    $("#stepper").innerHTML = STAGES.map((s, i) =>
+      `<button type="button" data-step="${s.k}" class="${i < si ? "done" : i === si ? "cur" : ""}" aria-pressed="${i === si}"><span class="n">${i + 1}</span>${esc(s.l)}</button>`).join("");
+    if (!state.canWrite) $("#stepper").querySelectorAll("button").forEach(b => b.disabled = true);
+  }
+  function renderDocType() { $("#docType").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state.form.docType))); }
+  function fillLists() {
+    const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
+    $("#propList").innerHTML = uniq(state.cases.map(c => c.property)).map(v => `<option value="${esc(v)}">`).join("");
+    $("#agencyList").innerHTML = uniq(state.cases.map(c => c.agency)).map(v => `<option value="${esc(v)}">`).join("");
+  }
+  function readForm() {
+    const o = {};
+    FIELDS.forEach(k => { o[k] = $("#f-" + k).value.trim(); });
+    CHECKS.forEach(k => { o[k] = $("#f-" + k).checked; });
+    o.stage = state.form.stage; o.docType = state.form.docType;
+    return o;
+  }
+  let saving = false;
+  async function save() {
+    if (!state.db || !state.canWrite || saving) return;
+    const data = readForm();
+    if (!data.property) { toast("物件名を入力してください", true); $("#f-property").focus(); return; }
+    saving = true; $("#saveBtn").disabled = true;
+    if (state.gasMode) setSync("", "シートに保存中…");
+    const now = new Date().toISOString();
+    try {
+      if (state.editingId) {
+        const prev = byId(state.editingId) || {};
+        const diff = {};
+        Object.keys(data).forEach(k => {
+          const before = prev[k] ?? (CHECKS.includes(k) ? false : "");
+          // シート上の「10/末」のような日付以外の値は、日付欄を空のまま保存しても消さない
+          if (DATE_FIELDS.includes(k) && data[k] === "" && before && !parseIso(before)) return;
+          if (data[k] !== before) diff[k] = data[k];
+        });
+        if (Object.keys(diff).length) {
+          await state.db.collection("cases").doc(state.editingId).update({ ...diff, updatedAt: now });
+          toast("保存しました");
+        }
+      } else {
+        const order = state.cases.reduce((m, c) => Math.max(m, c.order ?? 0), 0) + 1;
+        await state.db.collection("cases").add({ ...data, archived: false, order, createdAt: now, updatedAt: now });
+        toast("新しい申込を登録しました");
+      }
+      closeDrawer();
+    } catch (e) { handleWriteError(e); }
+    finally { saving = false; $("#saveBtn").disabled = !state.canWrite; }
+  }
+  let delArmed = false, delT;
+  function disarmDelete() { delArmed = false; clearTimeout(delT); const b = $("#delBtn"); b.classList.remove("armed"); b.textContent = "削除"; }
+  async function onDelete() {
+    if (!state.editingId) return;
+    if (!delArmed) { delArmed = true; const b = $("#delBtn"); b.classList.add("armed"); b.textContent = "もう一度押すと削除"; delT = setTimeout(disarmDelete, 4000); return; }
+    disarmDelete();
+    try { await state.db.collection("cases").doc(state.editingId).delete(); toast("削除しました"); closeDrawer(); }
+    catch (e) { handleWriteError(e); }
+  }
+
+  /* ---------- events ---------- */
+  document.addEventListener("click", async ev => {
+    const t = ev.target.closest("[data-act],[data-filter],[data-view],[data-open],[data-step],#docType button");
+    if (!t) return;
+    if (t.dataset.view) { state.view = t.dataset.view; if (state.view !== "list" && !["all", "urgent", "late", "close"].includes(state.filter)) state.filter = "all"; try { localStorage.setItem("ak-view", state.view); } catch (e) {} render(); return; }
+    if (t.dataset.filter) { state.filter = state.filter === t.dataset.filter && t.dataset.filter !== "all" ? "all" : t.dataset.filter; render(); return; }
+    if (t.dataset.step) { state.form.stage = t.dataset.step; renderStepper(); return; }
+    if (t.closest("#docType")) { state.form.docType = t.dataset.v; renderDocType(); return; }
+    const act = t.dataset.act;
+    if (act) {
+      ev.stopPropagation();
+      const c = byId(t.dataset.id); if (!c) return;
+      if (act === "next") { const i = stageIdx(c.stage); if (i < LAST) await write(c.id, { stage: STAGES[i + 1].k }, `「${STAGES[i + 1].l}」に進めました`); }
+      else if (act === "stage") { if (c.stage !== t.dataset.stage) await write(c.id, { stage: t.dataset.stage }, `「${STAGES[stageIdx(t.dataset.stage)].l}」にしました`); }
+      else if (act === "hand") { const k = t.dataset.kind === "contract" ? "contractDone" : "keyDone"; await write(c.id, { [k]: !c[k] }); }
+      else if (act === "archive") await write(c.id, { archived: true }, "完了に移しました");
+      else if (act === "restore") await write(c.id, { archived: false }, "進行中に戻しました");
+      return;
+    }
+    if (t.dataset.open) openDrawer(t.dataset.open);
+  });
+  document.addEventListener("keydown", ev => {
+    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    const drawerOpen = !$("#drawerRoot").hidden;
+    if (ev.key === "Escape" && drawerOpen) { closeDrawer(); return; }
+    if (drawerOpen && ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save(); return; }
+    if (drawerOpen || inField || ev.metaKey || ev.ctrlKey || ev.altKey) {
+      if (ev.key === "Enter" && document.activeElement?.dataset?.open && !drawerOpen) openDrawer(document.activeElement.dataset.open);
+      return;
+    }
+    if (ev.key === "/") { ev.preventDefault(); $("#q").focus(); }
+    else if (ev.key === "n" || ev.key === "N") { if (state.canWrite && state.db) { ev.preventDefault(); openDrawer(null); } }
+    else if (ev.key === "Enter" && document.activeElement?.dataset?.open) openDrawer(document.activeElement.dataset.open);
+  });
+  $("#q").addEventListener("input", e => { state.q = e.target.value; render(); });
+  $("#q").addEventListener("keydown", e => { if (e.key === "Escape") { e.target.value = ""; state.q = ""; render(); e.target.blur(); } });
+  $("#sort").addEventListener("change", e => { state.sort = e.target.value; try { localStorage.setItem("ak-sort", state.sort); } catch (x) {} render(); });
+  $("#newBtn").addEventListener("click", () => { if (!state.db) { toast("共有データに接続できないため登録できません", true); return; } if (!state.canWrite) { toast("閲覧のみの権限です", true); return; } openDrawer(null); });
+  $("#dClose").addEventListener("click", closeDrawer);
+  $("#cancelBtn").addEventListener("click", closeDrawer);
+  $("#scrim").addEventListener("click", closeDrawer);
+  $("#form").addEventListener("submit", e => { e.preventDefault(); save(); });
+  $("#delBtn").addEventListener("click", onDelete);
+  $("#archiveBtn").addEventListener("click", async () => {
+    const c = byId(state.editingId); if (!c) return;
+    if (await write(c.id, { archived: !c.archived }, c.archived ? "進行中に戻しました" : "完了に移しました")) closeDrawer();
+  });
+
+  /* drag & drop on board */
+  let dragId = null;
+  document.addEventListener("dragstart", e => { const el = e.target.closest?.("[data-drag]"); if (!el) return; dragId = el.dataset.drag; el.classList.add("dragging"); try { e.dataTransfer.setData("text/plain", dragId); e.dataTransfer.effectAllowed = "move"; } catch (x) {} });
+  document.addEventListener("dragend", e => { e.target.closest?.("[data-drag]")?.classList.remove("dragging"); document.querySelectorAll(".col.over").forEach(c => c.classList.remove("over")); dragId = null; });
+  document.addEventListener("dragover", e => { const col = e.target.closest?.("[data-col]"); if (!col || !dragId) return; e.preventDefault(); document.querySelectorAll(".col.over").forEach(c => c !== col && c.classList.remove("over")); col.classList.add("over"); });
+  document.addEventListener("drop", async e => {
+    const col = e.target.closest?.("[data-col]"); if (!col || !dragId) return; e.preventDefault();
+    col.classList.remove("over");
+    const c = byId(dragId); dragId = null;
+    if (c && c.stage !== col.dataset.col) await write(c.id, { stage: col.dataset.col }, `「${STAGES[stageIdx(col.dataset.col)].l}」に移動しました`);
+  });
+
+  /* ---------- boot ---------- */
+  renderToday(); render();
+  setInterval(() => { renderToday(); if (state.loaded) render(); }, 60 * 60 * 1000);
+
+  /* claude.ai の外（GitHub Pages など）では、このブラウザの localStorage に保存する */
+  function localDb() {
+    const KEY = "ak-cases-v1";
+    let data = {};
+    try { data = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { data = {}; }
+    const subs = new Set();
+    const snap = () => ({ docs: Object.entries(data).map(([id, v]) => ({ id, exists: true, data: () => v })), metadata: { fromCache: false, hasPendingWrites: false } });
+    const emit = () => { const s = snap(); subs.forEach(f => f(s)); };
+    const persist = () => {
+      try { localStorage.setItem(KEY, JSON.stringify(data)); }
+      catch (e) { throw { code: "quota_exceeded", message: "localStorage" }; }
+      emit();
+    };
+    const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const doc = id => ({
+      id,
+      async set(v) { data[id] = { ...v }; persist(); },
+      async update(v) { if (!data[id]) throw { code: "invalid_argument", message: "missing" }; data[id] = { ...data[id], ...v }; persist(); },
+      async delete() { delete data[id]; persist(); },
+    });
+    const col = {
+      doc: id => doc(id || newId()),
+      async add(v) { const d = doc(newId()); await d.set(v); return d; },
+      onSnapshot(next) { subs.add(next); queueMicrotask(() => next(snap())); return () => subs.delete(next); },
+    };
+    window.addEventListener("storage", e => { if (e.key === KEY) { try { data = JSON.parse(e.newValue || "{}") || {}; } catch (x) { data = {}; } emit(); } });
+    return { local: true, collection: () => col };
+  }
+
+  /* Google Apps Script 版：「契約状況表」のシートを直接読み書きする */
+  function gasDb() {
+    const run = (fn, ...args) => new Promise((res, rej) => {
+      google.script.run
+        .withSuccessHandler(res)
+        .withFailureHandler(err => {
+          const msg = String(err && err.message || err || "");
+          rej({ code: /STALE/.test(msg) ? "stale" : /Lock|ロック|timed out/i.test(msg) ? "resource_exhausted" : "sheet", message: msg.replace(/^Error:\s*/, "") });
+        })[fn](...args);
+    });
+    const subs = new Set();
+    let last = null;
+    const apply = r => {
+      last = { docs: r.cases.map(c => ({ id: c.id, exists: true, data: () => c })), metadata: { fromCache: false, hasPendingWrites: false }, at: r.at };
+      subs.forEach(f => f(last));
+    };
+    let inflight = null;
+    const refresh = () => (inflight ||= run("apiList").then(apply).finally(() => { inflight = null; }));
+    setInterval(() => { if (!document.hidden && !busy.size) refresh().catch(() => {}); }, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
+    const doc = id => ({
+      id,
+      update: p => run("apiUpdate", id, p).then(apply),
+      set: p => run("apiUpdate", id, p).then(apply),
+      delete: () => run("apiDelete", id).then(apply),
+    });
+    const col = {
+      doc: id => doc(id),
+      add: d => run("apiCreate", d).then(apply),
+      onSnapshot(next, error) {
+        subs.add(next);
+        if (last) next(last);
+        refresh().catch(e => error && error(e));
+        return () => subs.delete(next);
+      },
+    };
+    return { gas: true, refresh, collection: () => col };
+  }
+
+  async function boot() {
+    let db = null;
+    if (window.google?.script?.run) {
+      db = gasDb();
+      state.gasMode = true;
+    } else if (!window.claude?.use) {
+      db = localDb();
+      state.localMode = true;
+    } else {
+      try { db = await window.claude.use("db"); } catch (e) { db = null; }
+    }
+    state.db = db || null;
+    if (!db) { state.loaded = true; setSync("bad", "未接続"); render(); return; }
+    if (state.localMode || state.gasMode) {
+      db.collection("cases").onSnapshot(snap => {
+        state.cases = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+        state.loaded = true;
+        if (state.gasMode) {
+          const t = new Date(snap.at || Date.now());
+          setSync("live", `シートと同期 ${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`);
+        } else setSync("live", "このブラウザに保存");
+        render();
+        if (state.editingId && !saving && !byId(state.editingId)) { closeDrawer(); toast("この案件はシート上で変更・移動されたため閉じました", true); }
+      }, err => {
+        state.loaded = true;
+        setSync("bad", "シートを読み込めません");
+        state.loadError = (err && err.message) || "";
+        render();
+      });
+      return;
+    }
+    try {
+      const user = await window.claude.use("user");
+      const w = user ? await user.can("data.write") : null;
+      if (w === false) state.canWrite = false;
+    } catch (e) {}
+    let timer = setTimeout(() => { setSync("bad", "接続を待っています"); if (!state.loaded) { state.loaded = true; render(); } }, 10000);
+    db.collection("cases").onSnapshot(snap => {
+      state.cases = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      if (!snap.metadata.fromCache) { clearTimeout(timer); setSync("live", "最新"); }
+      state.loaded = true;
+      render();
+      if (state.editingId && !byId(state.editingId)) { closeDrawer(); toast("この案件は他の人が削除しました", true); }
+    }, err => {
+      clearTimeout(timer); state.loaded = true;
+      setSync("bad", err && err.code === "revoked" ? "アクセスできません" : "同期が止まりました");
+      render();
+    });
+  }
+  boot();
+})();
+</script>
