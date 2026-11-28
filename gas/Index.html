@@ -213,6 +213,13 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
 .hand-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; grid-column: 1 / -1; }
 .hand-row .lbl { font-weight: 700; font-size: 13px; }
 .stamp { font-size: 12px; color: var(--ink-3); }
+.paste { background: var(--accent-soft); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.paste label { font-weight: 700; font-size: 13px; }
+.paste textarea { border: 1px dashed var(--accent); background: var(--surface); border-radius: 8px; padding: 8px 10px; min-height: 72px; resize: vertical; width: 100%; font-size: 13px; }
+.paste textarea:focus { outline: none; border-style: solid; box-shadow: 0 0 0 3px var(--accent-soft); }
+.paste-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.paste-foot .warn { color: var(--danger); font-weight: 700; }
+.f .filled { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- toast ---------- */
@@ -279,6 +286,11 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
       </button>
     </div>
     <form class="d-body" id="form" autocomplete="off">
+      <div class="paste" id="pasteBox">
+        <label for="f-paste">申込内容を貼り付けて転記</label>
+        <textarea id="f-paste" placeholder="Web申込の「申込詳細印刷」やメール本文を、そのまま貼り付けてください。物件名・部屋・申込者・仲介会社・入居予定日などを下の欄に入れます。"></textarea>
+        <div class="paste-foot"><button type="button" class="btn" id="pasteBtn">読み取る</button><span id="pasteMsg" role="status"></span></div>
+      </div>
       <fieldset>
         <legend>物件・申込者</legend>
         <div class="f"><label for="f-property">物件名</label><input id="f-property" type="text" list="propList" required></div>
@@ -341,6 +353,87 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
 <div class="toast" id="toast" hidden></div>
 
 <script>
+/* 申込内容（Web申込の「申込詳細印刷」やメール本文）を貼り付けたテキストから、新規申込の項目を読み取る */
+function parseApplication(raw) {
+  const text = String(raw || "").normalize("NFKC").replace(/\r\n?/g, "\n");
+  const lines = text.split("\n").map(l => l.replace(/[  ]+$/g, ""));
+  const kv = {};          // "見出し:項目名" と "項目名" の両方で引ける
+  let section = "";
+  const put = (k, v) => {
+    k = k.replace(/[\s:：]+$/g, "").trim(); v = (v || "").trim();
+    if (!k || !v) return;
+    if (section && !kv[section + ":" + k]) kv[section + ":" + k] = v;
+    if (!kv[k]) kv[k] = v;
+  };
+  const SOLO = /^(会社名|仲介業務のご担当者|担当者|仲介ログイン者情報|電話番号|住所)$/;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    const head = /(仲介会社|管理会社|契約者|入居者|物件|連帯保証人|緊急連絡先)(情報)?/.exec(line);
+    if (head && !line.includes("\t") && line.length <= 40 && !/[:：]/.test(line.replace(/【.*?】/g, ""))) { section = head[1]; continue; }
+    if (line.includes("\t")) {
+      const cells = line.split("\t");
+      for (let j = 0; j + 1 < cells.length; j += 2) {
+        let v = cells[j + 1];
+        // 値が次の行に続く（住所など）場合は1行だけつなぐ
+        if (j + 2 >= cells.length && lines[i + 1] && !lines[i + 1].includes("\t") && /^〒/.test(v.trim())) v += " " + lines[i + 1].trim();
+        put(cells[j], v);
+      }
+      continue;
+    }
+    const m = /^([^:：]{1,20})[:：]\s*(.+)$/.exec(line);
+    if (m) { put(m[1], m[2]); continue; }
+    if (SOLO.test(line)) {
+      let k = i + 1; while (k < lines.length && !lines[k].trim()) k++;
+      if (k < lines.length && !SOLO.test(lines[k].trim())) { put(line, lines[k]); i = k; }
+    }
+  }
+  const pick = (...keys) => { for (const k of keys) if (kv[k]) return kv[k]; return ""; };
+  const stripParen = s => s.replace(/[(（][^)）]*[)）]/g, "").trim();
+  const toIso = s => { const m = /(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/.exec(s || ""); return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : ""; };
+
+  const out = {};
+  // 物件名・部屋（「メゾンゴーシュ 102」のように末尾が部屋番号なら分ける）
+  let prop = pick("物件:物件名", "物件名", "建物名", "物件");
+  let room = pick("部屋番号", "号室", "部屋");
+  if (prop) {
+    const m = /^(.*?)[\s]+([A-Za-z]?-?\d{1,4}[A-Za-z]?)(号室|号)?$/.exec(prop) || /^(.*?)([A-Za-z]?\d{1,4}[A-Za-z]?)号室$/.exec(prop);
+    if (m && m[1].trim()) { prop = m[1].trim(); if (!room) room = m[2]; }
+    out.property = prop;
+  }
+  if (room) out.room = room.replace(/号室?$/, "").trim();
+
+  // 仲介会社（「株式会社」「(株)」は省く）
+  const agency = pick("仲介会社:会社名", "仲介会社", "仲介業者", "仲介会社名", "店舗名");
+  if (agency) out.agency = agency.replace(/\((株|有)\)|株式会社|有限会社/g, "").replace(/\s+/g, " ").trim();
+
+  // 申込者：契約者の氏名の最初の語＋「様」（シートの書き方に合わせる）。法人は法人名。
+  const corp = pick("法人名", "会社名(法人)", "契約者:法人名");
+  const name = corp || pick("契約者:氏名", "契約者氏名", "契約者名", "申込者氏名", "申込者名", "申込者", "来店者名", "氏名");
+  if (name) {
+    const n = stripParen(name);
+    out.contact = corp ? n.replace(/\s+/g, " ") + "様" : (n.split(/\s+/)[0] || n) + "様";
+  }
+
+  const movein = toIso(pick("入居予定日", "入居希望日", "契約開始日", "入居日"));
+  if (movein) out.desiredDate = movein;
+
+  // 抗菌施工：費用欄に金額があれば「あり」
+  const ab = lines.find(l => /^\s*抗菌/.test(l));
+  if (ab) { const yen = /([\d,]+)\s*円/.exec(ab); if (yen && +yen[1].replace(/,/g, "") > 0) out.antibac = "あり"; }
+
+  // 備考：申込番号・保証会社・仲介の担当者
+  const notes = [];
+  const no = /申込番号[:：]\s*(\d+)/.exec(text);
+  if (no) notes.push("申込番号：" + no[1]);
+  const gua = stripParen(pick("保証会社"));
+  if (gua) notes.push("保証：" + gua);
+  const staff = stripParen(pick("仲介会社:仲介業務のご担当者", "仲介業務のご担当者", "仲介会社:担当者", "仲介担当者", "仲介担当"));
+  if (staff) notes.push("仲介担当：" + staff);
+  if (notes.length) out.note = notes.join("　");
+  return out;
+}
+
 (() => {
   const STAGES = [
     { k: "broker_info",     l: "仲介情報待ち" },
@@ -583,6 +676,9 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     CHECKS.forEach(k => { $("#f-" + k).checked = c ? !!c[k] : (k === "spreadOk" ? false : false); });
     if (!c) $("#f-spreadOk").checked = true;
     renderStepper(); renderDocType();
+    $("#pasteBox").hidden = !!c;
+    $("#f-paste").value = ""; $("#pasteMsg").textContent = "";
+    document.querySelectorAll("#form .filled").forEach(el => el.classList.remove("filled"));
     $("#archiveBtn").hidden = !c;
     $("#delBtn").hidden = !c;
     $("#archiveBtn").textContent = c && c.archived ? "進行中に戻す" : "完了にする";
@@ -593,8 +689,34 @@ legend { font-family: var(--f-head); font-weight: 700; font-size: 12px; letter-s
     $("#saveBtn").disabled = !editable; $("#archiveBtn").disabled = !editable; $("#delBtn").disabled = !editable;
     fillLists();
     $("#drawerRoot").hidden = false;
-    setTimeout(() => (c ? $("#dClose") : $("#f-property")).focus(), 30);
+    setTimeout(() => (c ? $("#dClose") : $("#f-paste")).focus(), 30);
   }
+
+  /* 貼り付けた申込内容から転記 */
+  const PASTE_LABELS = { property: "物件名", room: "部屋", agency: "仲介会社", contact: "申込者", desiredDate: "入居希望日", antibac: "抗菌施工", note: "備考" };
+  function applyPaste() {
+    const text = $("#f-paste").value;
+    const msg = $("#pasteMsg");
+    if (!text.trim()) { msg.textContent = "先に申込内容を貼り付けてください"; return; }
+    const r = parseApplication(text);
+    const keys = Object.keys(r);
+    if (!keys.length) { msg.innerHTML = `<span class="warn">読み取れる項目が見つかりませんでした。</span>手で入力してください。`; return; }
+    keys.forEach(k => {
+      const el = $("#f-" + k); if (!el) return;
+      if (k === "note") { const cur = el.value.trim(); if (!cur.includes(r.note)) el.value = cur ? cur + "\n" + r.note : r.note; }
+      else el.value = r[k];
+      el.classList.add("filled");
+    });
+    let text2 = `${keys.map(k => PASTE_LABELS[k]).filter(Boolean).join("・")}を入れました。内容を確かめて保存してください。`;
+    const missing = ["property", "room", "agency", "contact", "desiredDate"].filter(k => !r[k]).map(k => PASTE_LABELS[k]);
+    if (missing.length) text2 += `（${missing.join("・")}は見つかりませんでした）`;
+    msg.textContent = text2;
+    const dup = r.property && state.cases.find(c => !c.archived && c.property === r.property && String(c.room || "") === String(r.room || ""));
+    if (dup) { const w = document.createElement("span"); w.className = "warn"; w.textContent = `　同じ物件・部屋の案件がすでにあります（${STAGES[stageIdx(dup.stage)].l}）`; msg.appendChild(w); }
+  }
+  $("#pasteBtn").addEventListener("click", applyPaste);
+  $("#f-paste").addEventListener("paste", () => setTimeout(applyPaste, 0));
+  $("#form").addEventListener("input", e => { if (e.target.id !== "f-paste") e.target.classList.remove("filled"); });
   function closeDrawer() { $("#drawerRoot").hidden = true; state.editingId = null; if (lastFocus && lastFocus.focus) lastFocus.focus(); }
   function renderStepper() {
     const si = stageIdx(state.form.stage);
